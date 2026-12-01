@@ -1,0 +1,489 @@
+from tkinter import *
+from tkinter import messagebox
+from PIL import ImageTk
+
+filename = "studentMarks.txt"
+students = []  #list of dictionaries, one for each student
+
+
+#**************** File handling ****************
+def make_student(values):
+    #values are in the same order as the file: number, name, cw1, cw2, cw3, exam
+    return {
+        "number": int(values[0]),
+        "name": values[1].strip(),
+        "c1": int(values[2]),
+        "c2": int(values[3]),
+        "c3": int(values[4]),
+        "exam": int(values[5]),
+    }
+
+
+def load_students():
+    try:
+        with open(filename, "r") as file_handler:
+            lines = file_handler.readlines()
+    except FileNotFoundError:
+        messagebox.showwarning("File not found", f"{filename} was not found.\nThe app will start with no students and create the file when you add one.")
+        return
+
+    #Line 1 is the number of students, so the records start from line 2
+    bad_lines = 0
+    for line in lines[1:]:
+        data = line.strip().split(",")
+        if len(data) == 6:
+            try:
+                students.append(make_student(data))
+            except ValueError:
+                bad_lines += 1  #a mark or number that isn't a whole number
+        elif line.strip() != "":
+            bad_lines += 1  #wrong number of items on the line
+
+    if bad_lines > 0:
+        messagebox.showwarning("Some records skipped", f"{bad_lines} line(s) in {filename} could not be read and were skipped.")
+
+
+def save_students():
+    #Rewrite the whole file so it matches the students list
+    with open(filename, "w") as file_handler:
+        file_handler.write(str(len(students)) + "\n")
+        for s in students:
+            file_handler.write(f"{s['number']},{s['name']},{s['c1']},{s['c2']},{s['c3']},{s['exam']}\n")
+
+
+#**************** Calculations ****************
+def get_results(student):
+    #Returns total coursework, total marks, percentage and grade
+    coursework = student["c1"] + student["c2"] + student["c3"]
+    total = coursework + student["exam"]
+    percent = total / 160 * 100
+
+    if percent >= 70:
+        grade = "A"
+    elif percent >= 60:
+        grade = "B"
+    elif percent >= 50:
+        grade = "C"
+    elif percent >= 40:
+        grade = "D"
+    else:
+        grade = "F"
+    return coursework, total, percent, grade
+
+
+def find_student(entry):
+    #Looks for the number or full name typed in the entry box (capitals don't matter)
+    #Returns the position in the list, or -1 if not found
+    text = entry.get().strip().lower()
+    for i in range(len(students)):
+        if str(students[i]["number"]) == text or students[i]["name"].lower() == text:
+            return i
+    messagebox.showerror("Not found", "No student found with that name or number")
+    return -1
+
+
+def check_student(values, ignore):
+    #Returns an error message, or "" if everything is fine
+    #ignore = position of the student being updated (-1 when adding)
+    number = values[0]
+    name = values[1]
+
+    if not number.isdigit():
+        return "Student number must be a whole number"
+    if int(number) < 1000 or int(number) > 9999:
+        return "Student number must be between 1000 and 9999"
+    for i in range(len(students)):
+        if i != ignore and students[i]["number"] == int(number):
+            return "That student number is already used"
+
+    if name == "":
+        return "Please enter the student's name"
+    if "," in name:
+        return "The name cannot contain a comma"
+
+    mark_names = ["Coursework 1", "Coursework 2", "Coursework 3", "Exam mark"]
+    max_marks = [20, 20, 20, 100]
+    for k in range(4):
+        mark = values[k + 2]
+        if not mark.isdigit():
+            return f"{mark_names[k]} must be a whole number"
+        if int(mark) > max_marks[k]:
+            return f"{mark_names[k]} must be between 0 and {max_marks[k]}"
+    return ""
+
+
+#**************** Bubble sort ****************
+def sort_value(student, key):
+    if key == "name":
+        return student["name"].lower()
+    if key == "student number":
+        return student["number"]
+    return get_results(student)[2]  #overall percentage
+
+
+def bubble_sort(key, descending):
+    sorted_list = students.copy()
+    n = len(sorted_list)
+    for i in range(n):
+        for j in range(n - 1 - i):
+            first = sort_value(sorted_list[j], key)
+            second = sort_value(sorted_list[j + 1], key)
+            if (first > second and not descending) or (first < second and descending):
+                sorted_list[j], sorted_list[j + 1] = sorted_list[j + 1], sorted_list[j]
+    return sorted_list
+
+
+#**************** Output ****************
+def student_text(student):
+    coursework, total, percent, grade = get_results(student)
+    text = f"Name: {student['name']}\n"
+    text += f"Student number: {student['number']}\n"
+    text += f"Total coursework mark: {coursework} / 60\n"
+    text += f"Exam mark: {student['exam']} / 100\n"
+    text += f"Overall percentage: {round(percent, 1)}%\n"
+    text += f"Grade: {grade}\n"
+    return text
+
+
+def show_students(title, student_list, summary):
+    #summary = True adds the number of students and the average percentage
+    title_label.config(text=title)
+    output.delete("1.0", END)
+
+    if len(student_list) == 0:
+        output.insert(END, "No student records to show.\n")
+        return
+
+    total_percent = 0
+    for student in student_list:
+        output.insert(END, student_text(student))
+        output.insert(END, "-" * 45 + "\n")
+        total_percent += get_results(student)[2]
+
+    if summary:
+        average = total_percent / len(student_list)
+        output.insert(END, f"Number of students in class: {len(student_list)}\n")
+        output.insert(END, f"Average percentage mark: {round(average, 1)}%\n")
+
+
+def switch_to_frame(frame, title):
+    frame.tkraise()
+    title_label.config(text=title)
+    output.delete("1.0", END)
+
+
+#**************** Menu 1 to 4 ****************
+def view_all():
+    switch_to_frame(blank_frame, "")
+    show_students("All student records", students, True)
+
+
+def open_find():
+    switch_to_frame(find_frame, "View individual student record")
+    find_entry.delete(0, END)
+    find_entry.focus()
+
+
+def find_click():
+    i = find_student(find_entry)
+    if i == -1:
+        return
+    show_students("Individual student record", [students[i]], False)
+
+
+def show_extreme(highest):
+    switch_to_frame(blank_frame, "")
+    if len(students) == 0:
+        show_students("", [], False)
+        return
+
+    #Find the highest (or lowest) total
+    best = get_results(students[0])[1]
+    for student in students:
+        total = get_results(student)[1]
+        if (highest and total > best) or (not highest and total < best):
+            best = total
+
+    #Keep every student with that total, in case of a tie
+    result = []
+    for student in students:
+        if get_results(student)[1] == best:
+            result.append(student)
+
+    if highest:
+        show_students(f"Highest total score: {best} / 160", result, False)
+    else:
+        show_students(f"Lowest total score: {best} / 160", result, False)
+
+
+#**************** Menu 5: Sort ****************
+def open_sort():
+    switch_to_frame(sort_frame, "Sort student records")
+
+
+def sort_click(descending):
+    if descending:
+        order = "descending"
+    else:
+        order = "ascending"
+    show_students(f"Sorted by {sort_by.get()}, {order}", bubble_sort(sort_by.get(), descending), True)
+
+
+#**************** Menu 6: Add ****************
+def open_add():
+    switch_to_frame(add_frame, "Add a student record")
+    add_entries[0].focus()
+
+
+def add_click():
+    values = []
+    for entry in add_entries:
+        values.append(entry.get().strip())
+
+    error = check_student(values, -1)
+    if error != "":
+        messagebox.showerror("Error", error)
+        return
+
+    student = make_student(values)
+    students.append(student)
+    save_students()
+    for entry in add_entries:
+        entry.delete(0, END)
+    messagebox.showinfo("Saved", "Student added and saved to the file")
+    show_students("Student added", [student], False)
+
+
+#**************** Menu 7: Delete ****************
+def open_delete():
+    switch_to_frame(delete_frame, "Delete a student record")
+    delete_entry.delete(0, END)
+    delete_entry.focus()
+
+
+def delete_click():
+    i = find_student(delete_entry)
+    if i == -1:
+        return
+
+    student = students[i]
+    show_students("Delete a student record", [student], False)
+    answer = messagebox.askyesno("Delete", f"Delete {student['name']} ({student['number']})?")
+    if answer:
+        students.pop(i)
+        save_students()
+        delete_entry.delete(0, END)
+        messagebox.showinfo("Deleted", "Student deleted and file saved")
+        show_students("All student records", students, True)
+
+
+#**************** Menu 8: Update ****************
+def open_update():
+    switch_to_frame(update_frame, "Update a student record")
+    update_find_entry.delete(0, END)
+    new_value_entry.delete(0, END)
+    update_find_entry.focus()
+
+
+def update_find_click():
+    i = find_student(update_find_entry)
+    if i == -1:
+        return
+    show_students("Update a student record", [students[i]], False)
+
+
+def update_click():
+    i = find_student(update_find_entry)
+    if i == -1:
+        return
+
+    #Current values, in the same order as the radio buttons
+    s = students[i]
+    values = [str(s["number"]), s["name"], str(s["c1"]), str(s["c2"]), str(s["c3"]), str(s["exam"])]
+    values[field.get()] = new_value_entry.get().strip()  #change only the chosen item
+
+    error = check_student(values, i)
+    if error != "":
+        messagebox.showerror("Error", error)
+        return
+
+    students[i] = make_student(values)
+    save_students()
+    new_value_entry.delete(0, END)
+    #Search by number from now on, in case the name was changed
+    update_find_entry.delete(0, END)
+    update_find_entry.insert(0, values[0])
+    messagebox.showinfo("Updated", "Student updated and file saved")
+    show_students("Student updated", [students[i]], False)
+
+
+#**************** Shortcut keys ****************
+def handle_key(event):
+    #event.keysym gives the name of the key pressed, e.g. "F1" or "Escape"
+    key = event.keysym
+    if key == "F1" or key == "Escape":
+        view_all()
+    elif key == "F2":
+        open_find()
+    elif key == "F3":
+        show_extreme(True)
+    elif key == "F4":
+        show_extreme(False)
+    elif key == "F5":
+        open_sort()
+    elif key == "F6":
+        open_add()
+    elif key == "F7":
+        open_delete()
+    elif key == "F8":
+        open_update()
+
+
+#**************** Main window ****************
+root = Tk()
+root.title("Student Manager")
+root.geometry("1000x650")
+root.iconbitmap("studrecicon.ico")
+root.config(bg="#FDFBF5")
+
+app_font = "Candara"  #rounded, friendly font that comes with Windows
+
+button_style = {"font": (app_font, 11, "bold"), "bg": "#12354F", "fg": "#FFFFFF",
+                "activebackground": "#F7D774", "cursor": "hand2"}
+label_style = {"font": (app_font, 11), "bg": "#E4EDF4", "fg": "#1A1A1A"}
+
+#Top bar, same dark blue as the logo so it blends in
+top_frame = Frame(root, bg="#22263D")
+top_frame.pack(fill=X)
+
+#University logo in the top left corner 
+logo = ImageTk.PhotoImage(file="bsu_logo.png")
+Label(top_frame, image=logo, bg="#22263D").pack(side=LEFT, padx=(10, 12), pady=6)
+Label(top_frame, text="Student Manager", font=(app_font, 16, "bold"), bg="#22263D", fg="#FFFFFF").pack(side=LEFT)
+
+#Left menu frame, stretches from top to bottom
+menu_frame = Frame(root, bg="#FDFBF5", width=250, highlightbackground="#8AA4B8", highlightthickness=1)
+menu_frame.pack(side=LEFT, fill=Y)
+
+Label(menu_frame, text="Menu", font=(app_font, 13, "bold"), bg="#FDFBF5", fg="#12354F").place(x=10, y=10)
+Button(menu_frame, text="1. View all students", command=view_all, anchor=W, **button_style).place(x=10, y=50, width=228, height=40)
+Button(menu_frame, text="2. View individual student", command=open_find, anchor=W, **button_style).place(x=10, y=100, width=228, height=40)
+Button(menu_frame, text="3. Highest total score", command=lambda: show_extreme(True), anchor=W, **button_style).place(x=10, y=150, width=228, height=40)
+Button(menu_frame, text="4. Lowest total score", command=lambda: show_extreme(False), anchor=W, **button_style).place(x=10, y=200, width=228, height=40)
+Button(menu_frame, text="5. Sort student records", command=open_sort, anchor=W, **button_style).place(x=10, y=270, width=228, height=40)
+Button(menu_frame, text="6. Add a student", command=open_add, anchor=W, **button_style).place(x=10, y=320, width=228, height=40)
+Button(menu_frame, text="7. Delete a student", command=open_delete, anchor=W, **button_style).place(x=10, y=370, width=228, height=40)
+Button(menu_frame, text="8. Update a student", command=open_update, anchor=W, **button_style).place(x=10, y=420, width=228, height=40)
+Label(menu_frame, text="Shortcuts: F1 to F8 open the\nmenu items, Esc goes back to 1", font=(app_font, 10), bg="#FDFBF5", fg="#4A5F70", justify=LEFT).place(x=10, y=490)
+
+#Right side, takes up the rest of the window
+right_frame = Frame(root, bg="#FDFBF5")
+right_frame.pack(side=LEFT, fill=BOTH, expand=YES, padx=15, pady=10)
+
+#Page title
+title_label = Label(right_frame, text="", font=(app_font, 15, "bold"), bg="#FDFBF5", fg="#12354F", anchor=W)
+title_label.pack(fill=X)
+
+#All input frames sit in the same place inside form_area, tkraise() shows the one we need
+form_area = Frame(right_frame, bg="#FDFBF5", height=170)
+form_area.pack(fill=X, pady=8)
+
+
+def new_frame():
+    frame = Frame(form_area, bg="#E4EDF4", highlightbackground="#8AA4B8", highlightthickness=1)
+    frame.place(x=0, y=0, relwidth=1, relheight=1)
+    return frame
+
+
+blank_frame = new_frame()
+find_frame = new_frame()
+sort_frame = new_frame()
+add_frame = new_frame()
+delete_frame = new_frame()
+update_frame = new_frame()
+
+Label(blank_frame, text="", **label_style).place(x=15, y=15)
+
+#Output text area with a scrollbar, grows with the window
+output_frame = Frame(right_frame)
+output_frame.pack(fill=BOTH, expand=YES)
+scroll = Scrollbar(output_frame, orient=VERTICAL)
+scroll.pack(side=RIGHT, fill=Y)
+output = Text(output_frame, font=("Consolas", 11), bg="#FFFFFF", highlightbackground="#8AA4B8", highlightthickness=1)
+output.pack(side=LEFT, fill=BOTH, expand=YES)
+scroll.config(command=output.yview)
+output.config(yscrollcommand=scroll.set)
+
+#**************** Find frame (menu 2) ****************
+Label(find_frame, text="Name or student number", **label_style).place(x=15, y=20)
+find_entry = Entry(find_frame, font=(app_font, 11))
+find_entry.place(x=200, y=20, width=250, height=28)
+Button(find_frame, text="Find", command=find_click, **button_style).place(x=470, y=18, width=100, height=32)
+find_entry.bind("<Return>", lambda event: find_click())
+
+#**************** Sort frame (menu 5) ****************
+sort_by = StringVar(value="overall percentage")
+Label(sort_frame, text="Sort by:", **label_style).place(x=15, y=20)
+Radiobutton(sort_frame, text="Name", variable=sort_by, value="name", **label_style).place(x=100, y=20)
+Radiobutton(sort_frame, text="Student number", variable=sort_by, value="student number", **label_style).place(x=190, y=20)
+Radiobutton(sort_frame, text="Overall percentage", variable=sort_by, value="overall percentage", **label_style).place(x=350, y=20)
+Button(sort_frame, text="Ascending", command=lambda: sort_click(False), **button_style).place(x=15, y=70, width=140, height=35)
+Button(sort_frame, text="Descending", command=lambda: sort_click(True), **button_style).place(x=170, y=70, width=140, height=35)
+
+#**************** Add frame (menu 6) ****************
+Label(add_frame, text="Student number", **label_style).place(x=15, y=10)
+Label(add_frame, text="Name", **label_style).place(x=360, y=10)
+Label(add_frame, text="Coursework 1 (0-20)", **label_style).place(x=15, y=50)
+Label(add_frame, text="Coursework 2 (0-20)", **label_style).place(x=360, y=50)
+Label(add_frame, text="Coursework 3 (0-20)", **label_style).place(x=15, y=90)
+Label(add_frame, text="Exam (0-100)", **label_style).place(x=360, y=90)
+
+number_entry = Entry(add_frame, font=(app_font, 11))
+number_entry.place(x=170, y=10, width=170, height=28)
+name_entry = Entry(add_frame, font=(app_font, 11))
+name_entry.place(x=515, y=10, width=170, height=28)
+cw1_entry = Entry(add_frame, font=(app_font, 11))
+cw1_entry.place(x=170, y=50, width=170, height=28)
+cw2_entry = Entry(add_frame, font=(app_font, 11))
+cw2_entry.place(x=515, y=50, width=170, height=28)
+cw3_entry = Entry(add_frame, font=(app_font, 11))
+cw3_entry.place(x=170, y=90, width=170, height=28)
+exam_entry = Entry(add_frame, font=(app_font, 11))
+exam_entry.place(x=515, y=90, width=170, height=28)
+#Same order as the file
+add_entries = [number_entry, name_entry, cw1_entry, cw2_entry, cw3_entry, exam_entry]
+
+Button(add_frame, text="Save", command=add_click, **button_style).place(x=15, y=127, width=100, height=32)
+
+#**************** Delete frame (menu 7) ****************
+Label(delete_frame, text="Name or student number", **label_style).place(x=15, y=20)
+delete_entry = Entry(delete_frame, font=(app_font, 11))
+delete_entry.place(x=200, y=20, width=250, height=28)
+Button(delete_frame, text="Delete", command=delete_click, **button_style).place(x=470, y=18, width=100, height=32)
+
+#**************** Update frame (menu 8) ****************
+Label(update_frame, text="Name or student number", **label_style).place(x=15, y=10)
+update_find_entry = Entry(update_frame, font=(app_font, 11))
+update_find_entry.place(x=200, y=10, width=250, height=28)
+Button(update_frame, text="Find", command=update_find_click, **button_style).place(x=470, y=8, width=100, height=32)
+
+#Sub-menu: radio buttons to choose which item to update
+field = IntVar(value=0)
+Label(update_frame, text="Item to change:", **label_style).place(x=15, y=55)
+Radiobutton(update_frame, text="Number", variable=field, value=0, **label_style).place(x=140, y=55)
+Radiobutton(update_frame, text="Name", variable=field, value=1, **label_style).place(x=215, y=55)
+Radiobutton(update_frame, text="CW 1", variable=field, value=2, **label_style).place(x=300, y=55)
+Radiobutton(update_frame, text="CW 2", variable=field, value=3, **label_style).place(x=370, y=55)
+Radiobutton(update_frame, text="CW 3", variable=field, value=4, **label_style).place(x=440, y=55)
+Radiobutton(update_frame, text="Exam", variable=field, value=5, **label_style).place(x=510, y=55)
+
+Label(update_frame, text="New value", **label_style).place(x=15, y=100)
+new_value_entry = Entry(update_frame, font=(app_font, 11))
+new_value_entry.place(x=200, y=100, width=250, height=28)
+Button(update_frame, text="Update", command=update_click, **button_style).place(x=470, y=98, width=100, height=32)
+
+#**************** Start ****************
+root.bind("<Key>", handle_key)
+load_students()
+view_all()
+root.mainloop()
